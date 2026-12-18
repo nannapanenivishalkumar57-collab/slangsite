@@ -1,30 +1,5 @@
 import { NextResponse } from "next/server";
 
-const DICTIONARIES: Record<string, Array<[RegExp, string]>> = {
-  "Gen Z Slang": [
-    [/\bhello\b|\bhey\b|\bhi\b/gi, "yo"],
-    [/\byou good\b|\bare you okay\b/gi, "u good bro"],
-    [/\bhow are you\b|\bhow r u\b/gi, "hru"],
-    [/\bvery\b|\breally\b/gi, "lowkey"],
-    [/\bagreed\b|\btrue\b|\byes\b/gi, "fax"],
-  ],
-  "Casual": [
-    [/\bhello\b|\bhey\b|\bhi\b/gi, "hey"],
-    [/\bhow are you\b|\bhow r u\b/gi, "how's it going"],
-  ],
-};
-
-const SUFFIXES: Record<string, string> = {
-  mild: "",
-  medium: " ngl",
-  high: " fr no cap",
-};
-
-const EMOJI_MAP: Record<string, string> = {
-  "Gen Z Slang": " 💀",
-  "Casual": " 🙂",
-};
-
 export async function POST(req: Request) {
   try {
     const body = await req.json();
@@ -38,19 +13,46 @@ export async function POST(req: Request) {
       return NextResponse.json({ result: "" });
     }
 
-    const rules = DICTIONARIES[vibe] ?? DICTIONARIES["Gen Z Slang"];
-    let output = text;
-
-    for (const [pattern, replacement] of rules) {
-      output = output.replace(pattern, replacement);
+    const apiKey = process.env.OPENAI_API_KEY;
+    if (!apiKey) {
+      return NextResponse.json(
+        { error: "OpenAI API key is missing in Vercel settings." },
+        { status: 500 }
+      );
     }
 
-    const suffix = SUFFIXES[intensity] ?? "";
-    const emoji = EMOJI_MAP[vibe] ?? "";
-    const collapsed = `${output}${suffix}`.replace(/\b(\w+)\s+\1\b/gi, "$1");
-    const finalText = emojis ? `${collapsed}${emoji}` : collapsed;
+    const prompt = `Rewrite the following text in the style of "${vibe}".
+Intensity level: ${intensity} (mild = subtle tweaks, medium = clear rewrite, high = heavy internet slang).
+${emojis ? "Include fitting emojis naturally." : "Do NOT include any emojis."}
+Return ONLY the rewritten text, with no extra quotes or explanations.
 
-    return NextResponse.json({ result: finalText });
+Text: ${text}`;
+
+    const response = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: "gpt-4o-mini",
+        messages: [{ role: "user", content: prompt }],
+        temperature: 0.8,
+      }),
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return NextResponse.json(
+        { error: errorData?.error?.message || "OpenAI API error." },
+        { status: 500 }
+      );
+    }
+
+    const data = await response.json();
+    const result = data.choices?.[0]?.message?.content?.trim() ?? "";
+
+    return NextResponse.json({ result });
   } catch {
     return NextResponse.json(
       { error: "Failed to translate text." },
