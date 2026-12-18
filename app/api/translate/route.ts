@@ -1,58 +1,60 @@
 import { NextResponse } from "next/server";
 
+const PHRASE_MAP: Record<string, string> = {
+  "i am hungry": "im starving",
+  "i'm hungry": "im starving",
+  "hey i am hungry": "yo im starving",
+  "hello": "yo",
+  "hey": "yo",
+  "hi": "yo",
+  "how are you": "hru",
+  "i am tired": "im cooked",
+  "i'm tired": "im cooked",
+};
+
+const WORD_MAP: Array<[RegExp, string]> = [
+  [/\bi am\b/gi, "im"],
+  [/\bi'm\b/gi, "im"],
+  [/\bvery\b|\breally\b/gi, "lowkey"],
+  [/\bhungry\b/gi, "starving"],
+  [/\bhappy\b/gi, "hyped"],
+  [/\byes\b|\btrue\b/gi, "fax"],
+];
+
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const text = typeof body?.text === "string" ? body.text.trim() : "";
+    const raw = typeof body?.text === "string" ? body.text.trim() : "";
     const vibe = typeof body?.vibe === "string" ? body.vibe : "Gen Z Slang";
     const intensity =
-      typeof body?.intensity === "string" ? body.intensity : "medium";
+      typeof body?.intensity === "string" ? body.intensity.toLowerCase() : "medium";
     const emojis = Boolean(body?.emojis);
 
-    if (!text) {
+    if (!raw) {
       return NextResponse.json({ result: "" });
     }
 
-    const apiKey = process.env.OPENAI_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json(
-        { error: "OpenAI API key is missing in Vercel settings." },
-        { status: 500 }
-      );
+    const normalized = raw.toLowerCase().replace(/[.!]+$/g, "");
+    let out = PHRASE_MAP[normalized] ?? raw;
+
+    if (!PHRASE_MAP[normalized]) {
+      for (const [pattern, replacement] of WORD_MAP) {
+        out = out.replace(pattern, replacement);
+      }
     }
 
-    const prompt = `Rewrite the following text in the style of "${vibe}".
-Intensity level: ${intensity} (mild = subtle tweaks, medium = clear rewrite, high = heavy internet slang).
-${emojis ? "Include fitting emojis naturally." : "Do NOT include any emojis."}
-Return ONLY the rewritten text, with no extra quotes or explanations.
-
-Text: ${text}`;
-
-    const response = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: "gpt-4o-mini",
-        messages: [{ role: "user", content: prompt }],
-        temperature: 0.8,
-      }),
-    });
-
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      return NextResponse.json(
-        { error: errorData?.error?.message || "OpenAI API error." },
-        { status: 500 }
-      );
+    if (vibe === "Gen Z Slang") {
+      if (intensity === "medium") out = `${out} ngl`;
+      if (intensity === "high") out = `bro ${out} fr no cap`;
+    } else if (vibe === "Casual" && intensity === "high") {
+      out = `${out} tbh`;
     }
 
-    const data = await response.json();
-    const result = data.choices?.[0]?.message?.content?.trim() ?? "";
+    if (emojis) {
+      out = `${out} ${vibe === "Casual" ? "🙂" : "😭"}`;
+    }
 
-    return NextResponse.json({ result });
+    return NextResponse.json({ result: out.trim() });
   } catch {
     return NextResponse.json(
       { error: "Failed to translate text." },
